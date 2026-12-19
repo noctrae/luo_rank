@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>造梦师S3巅峰赛｜羅 全自动看板</title>
+    <title>造梦星辉榜｜羅 全自动看板</title>
     <style>
         :root {
             --bg-color: #0f172a;
@@ -240,7 +240,7 @@
 
     <!-- 顶部主看板 -->
     <header id="main-dashboard" class="dashboard-header">
-        <div class="dash-title">造梦师S3巅峰赛｜实时监视</div>
+        <div class="dash-title">抖音活动榜单｜实时监视</div>
         <div class="dash-target-name">
             <span id="dash-name">羅</span>
             <span id="dash-rank" class="dash-rank-badge">第 -- 名</span>
@@ -277,9 +277,9 @@
 <script>
     // 基础配置
     const CONFIG = {
-        TARGET_NAME: "羅",       // 目标主播名字（完全匹配）
-        REFRESH_INTERVAL: 5,   // 刷新周期（秒）
-        API_URL: "https://webcast.amemv.com/magic/api/v4/MjQxNzU2ODIxMjgx/ranklist/MjQxNzU2ODIxMjkw/list?page_num=1&page_size=50&contributor_count=3&guest_count=1&aid=1128",
+        TARGET_NAME: "羅",       // 目标主播名字
+        REFRESH_INTERVAL: 5,     // 刷新周期（秒）
+        API_URL: "https://webcast.amemv.com/magic/api/v4/K5kAlxY9BWs/ranklist/MjQ3NjIwNDc2MTcz/list?page_num=1&page_size=50&contributor_count=3&guest_count=1&aid=1128",
         CORS_PROXY: "https://api.allorigins.win/raw?url="
     };
 
@@ -391,160 +391,3 @@
 
             if (targetIndex === -1) {
                 container.innerHTML = `<div class="loading">未在榜单前 ${totalCount} 名中找到包含“${CONFIG.TARGET_NAME}”的主播</div>`;
-                return;
-            }
-
-            const targetItem = rankList[targetIndex];
-            const realTargetName = targetItem.rank_info.element_info.nick_name;
-            const targetRank = targetItem.rank_info.rank;
-            const targetScore = Number(targetItem.rank_info.score || 0);
-
-            // --- 1. 更新顶部主看板（目标主播“羅”） ---
-            document.getElementById("dash-name").innerText = realTargetName;
-            document.getElementById("dash-rank").innerText = `第 ${targetRank} 名`;
-            document.getElementById("dash-score").innerText = formatScore(targetScore);
-
-            const deltaEl = document.getElementById("dash-delta");
-            if (previousScores.has(realTargetName)) {
-                const delta = targetScore - previousScores.get(realTargetName);
-                if (delta > 0) {
-                    deltaEl.className = "dash-delta delta-up";
-                    deltaEl.innerText = `涨幅 +${formatScore(delta)} (较上次)`;
-                } else if (delta < 0) {
-                    deltaEl.className = "dash-delta delta-down";
-                    deltaEl.innerText = `跌幅 -${formatScore(Math.abs(delta))} (较上次)`;
-                } else {
-                    deltaEl.className = "dash-delta delta-zero";
-                    deltaEl.innerText = `涨幅 +0.00 (无变化)`;
-                }
-            } else {
-                deltaEl.className = "dash-delta delta-zero";
-                deltaEl.innerText = `涨幅 首次载入`;
-            }
-
-            // --- 2. 更新上一名与下一名的差距和对方涨幅 ---
-            const prevItem = rankList[targetIndex - 1];
-            const nextItem = rankList[targetIndex + 1];
-
-            // 上一名
-            const prevDeltaEl = document.getElementById("prev-delta");
-            if (prevItem) {
-                const prevName = prevItem.rank_info.element_info.nick_name;
-                const prevScore = Number(prevItem.rank_info.score || 0);
-                const prevRank = prevItem.rank_info.rank;
-
-                document.getElementById("prev-label").innerText = `距上一名 (第${prevRank}名)`;
-                document.getElementById("prev-val").innerText = `-${formatScore(prevScore - targetScore)}`;
-
-                const prevInfo = getDeltaInfo(prevName, prevScore);
-                prevDeltaEl.innerText = prevInfo.text;
-                prevDeltaEl.className = `delta-sub ${prevInfo.class}`;
-            } else {
-                document.getElementById("prev-label").innerText = `距上一名`;
-                document.getElementById("prev-val").innerText = `已经是第一名`;
-                prevDeltaEl.innerText = `对方涨幅: --`;
-                prevDeltaEl.className = `delta-sub delta-zero`;
-            }
-
-            // 下一名
-            const nextDeltaEl = document.getElementById("next-delta");
-            if (nextItem) {
-                const nextName = nextItem.rank_info.element_info.nick_name;
-                const nextScore = Number(nextItem.rank_info.score || 0);
-                const nextRank = nextItem.rank_info.rank;
-
-                document.getElementById("next-label").innerText = `领先下一名 (第${nextRank}名)`;
-                document.getElementById("next-val").innerText = `+${formatScore(targetScore - nextScore)}`;
-
-                const nextInfo = getDeltaInfo(nextName, nextScore);
-                nextDeltaEl.innerText = nextInfo.text;
-                nextDeltaEl.className = `delta-sub ${nextInfo.class}`;
-            } else {
-                document.getElementById("next-label").innerText = `领先下一名`;
-                document.getElementById("next-val").innerText = `已在榜底`;
-                nextDeltaEl.innerText = `对方涨幅: --`;
-                nextDeltaEl.className = `delta-sub delta-zero`;
-            }
-
-            // --- 3. 保存本轮所有主播的分数（为下一次 5 秒刷新算涨幅） ---
-            rankList.forEach(item => {
-                const name = item.rank_info?.element_info?.nick_name;
-                const score = Number(item.rank_info?.score || 0);
-                if (name) previousScores.set(name, score);
-            });
-
-            // --- 4. 渲染下方卡片列表（显示前后各 5 名） ---
-            const range = 5; 
-            const startIndex = Math.max(0, targetIndex - range);
-            const endIndex = Math.min(rankList.length - 1, targetIndex + range);
-
-            const displayList = rankList.slice(startIndex, endIndex + 1);
-
-            displayList.forEach(item => {
-                const rank = item.rank_info.rank;
-                const name = item.rank_info.element_info.nick_name;
-                const score = Number(item.rank_info.score || 0);
-                const isTarget = (item === targetItem);
-
-                const card = document.createElement("div");
-                card.className = `anchor-card ${isTarget ? 'target' : ''}`;
-
-                let diffHtml = "";
-                if (!isTarget) {
-                    if (score > targetScore) {
-                        const diff = score - targetScore;
-                        diffHtml = `<div class="diff-tag ahead">领先 ${realTargetName} ${formatScore(diff)}</div>`;
-                    } else {
-                        const diff = targetScore - score;
-                        diffHtml = `<div class="diff-tag behind">落后 ${realTargetName} ${formatScore(diff)}</div>`;
-                    }
-                } else {
-                    diffHtml = `<div class="diff-tag" style="color: #ffffff; background: rgba(255,255,255,0.2);">监测中</div>`;
-                }
-
-                card.innerHTML = `
-                    <div class="rank-badge">第 ${rank} 名</div>
-                    <div class="info-section">
-                        <div class="nick-name">${name}</div>
-                        <div class="score-val">${formatScore(score)}</div>
-                    </div>
-                    ${diffHtml}
-                `;
-
-                container.appendChild(card);
-            });
-
-            document.getElementById("last-update").innerText = getNowTimeString();
-
-        } catch (err) {
-            console.error(err);
-            showError(`数据获取失败: ${err.message}。如果持续失败，代表需要部署 CORS 云函数代理。`);
-        }
-    }
-
-    function startTimer() {
-        countdown = CONFIG.REFRESH_INTERVAL;
-        document.getElementById("next-update").innerText = countdown;
-
-        if (timer) clearInterval(timer);
-
-        timer = setInterval(() => {
-            countdown--;
-            document.getElementById("next-update").innerText = countdown;
-
-            if (countdown <= 0) {
-                updateDashboard();
-                countdown = CONFIG.REFRESH_INTERVAL;
-            }
-        }, 1000);
-    }
-
-    function init() {
-        updateDashboard();
-        startTimer();
-    }
-
-    window.onload = init;
-</script>
-</body>
-</html>

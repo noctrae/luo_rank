@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>造梦星辉榜｜羅 全自动看板</title>
+    <title>抖音活动榜单｜羅 全自动看板</title>
     <style>
         :root {
             --bg-color: #0f172a;
@@ -40,7 +40,6 @@
             gap: 14px;
         }
 
-        /* 顶部主看板 */
         .dashboard-header {
             background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
             border: 2px solid var(--target-bg);
@@ -92,7 +91,6 @@
         .delta-down { color: #fca5a5; }
         .delta-zero { color: var(--text-secondary); }
 
-        /* 左右差距对比区（上一名 | 下一名） */
         .dash-diff-grid {
             display: grid;
             grid-template-columns: 1fr 1fr;
@@ -238,7 +236,6 @@
         <span>下次更新: <span id="next-update">5</span>s</span>
     </div>
 
-    <!-- 顶部主看板 -->
     <header id="main-dashboard" class="dashboard-header">
         <div class="dash-title">抖音活动榜单｜实时监视</div>
         <div class="dash-target-name">
@@ -248,7 +245,6 @@
         <div id="dash-score" class="dash-score">0.00</div>
         <div id="dash-delta" class="dash-delta delta-zero">涨幅: -- (较上次)</div>
 
-        <!-- 左右对比区：上一名 (差距+对方涨幅) | 下一名 (差距+对方涨幅) -->
         <div class="dash-diff-grid">
             <div class="diff-box">
                 <span class="label" id="prev-label">距上一名</span>
@@ -275,10 +271,9 @@
 </div>
 
 <script>
-    // 基础配置
     const CONFIG = {
-        TARGET_NAME: "羅",       // 目标主播名字
-        REFRESH_INTERVAL: 5,     // 刷新周期（秒）
+        TARGET_NAME: "羅",
+        REFRESH_INTERVAL: 5,
         API_URL: "https://webcast.amemv.com/magic/api/v4/MjQ3NjIwNDc2MTgz/ranklist/MjQ3NjIwNDc2MTcz/list?page_num=1&page_size=50&contributor_count=3&guest_count=1&aid=1128",
         CORS_PROXY: "https://api.allorigins.win/raw?url="
     };
@@ -286,8 +281,6 @@
     let countdown = CONFIG.REFRESH_INTERVAL;
     let timer = null;
     let useProxy = false;
-
-    // 记录上一轮所有主播的分数以计算涨幅 (Key: 主播昵称, Value: 分数)
     const previousScores = new Map();
 
     function formatScore(num) {
@@ -298,8 +291,7 @@
     }
 
     function getNowTimeString() {
-        const d = new Date();
-        return d.toTimeString().split(' ')[0];
+        return new Date().toTimeString().split(' ')[0];
     }
 
     function showError(msg) {
@@ -315,10 +307,16 @@
     }
 
     async function fetchRankList() {
-        let requestUrl = useProxy ? CONFIG.CORS_PROXY + encodeURIComponent(CONFIG.API_URL) : CONFIG.API_URL;
-        
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 8000);
+        const requestUrl = useProxy
+            ? CONFIG.CORS_PROXY + encodeURIComponent(CONFIG.API_URL)
+            : CONFIG.API_URL;
+
         try {
-            const response = await fetch(requestUrl);
+            const response = await fetch(requestUrl, { signal: controller.signal });
+            clearTimeout(timeoutId);
+
             if (!response.ok) {
                 throw new Error(`HTTP 错误！状态码: ${response.status}`);
             }
@@ -335,8 +333,9 @@
 
             return data;
         } catch (err) {
-            if (!useProxy && (err.name === 'TypeError' || err.message.includes('Failed to fetch'))) {
-                console.warn("检测到可能存在 CORS 跨域限制，正在切换至 CORS 代理服务器...");
+            clearTimeout(timeoutId);
+            if (!useProxy && (err.name === 'TypeError' || err.name === 'AbortError' || err.message.includes('Failed to fetch'))) {
+                console.warn("直连失败或超时，正在切换至 CORS 代理...");
                 useProxy = true;
                 return await fetchRankList();
             }
@@ -344,19 +343,17 @@
         }
     }
 
-    // 计算单个主播的涨幅文本和 CSS 类名
     function getDeltaInfo(anchorName, currentScore) {
         if (!previousScores.has(anchorName)) {
             return { text: "对方涨幅: 首次载入", class: "delta-zero" };
         }
-        const lastScore = previousScores.get(anchorName);
-        const delta = currentScore - lastScore;
+        const delta = currentScore - previousScores.get(anchorName);
         if (delta > 0) {
             return { text: `对方涨幅 +${formatScore(delta)}`, class: "delta-up" };
         } else if (delta < 0) {
             return { text: `对方跌幅 -${formatScore(Math.abs(delta))}`, class: "delta-down" };
         } else {
-            return { text: `对方涨幅 +0.00`, class: "delta-zero" };
+            return { text: "对方涨幅 +0.00", class: "delta-zero" };
         }
     }
 
@@ -373,7 +370,6 @@
 
             const targetKeywords = [CONFIG.TARGET_NAME, "羅", "罗"];
 
-            // 查找目标主播
             let targetIndex = rankList.findIndex(item => {
                 const nick = item.rank_info?.element_info?.nick_name || "";
                 return targetKeywords.some(kw => nick.trim() === kw);
@@ -391,3 +387,90 @@
 
             if (targetIndex === -1) {
                 container.innerHTML = `<div class="loading">未在榜单前 ${totalCount} 名中找到包含“${CONFIG.TARGET_NAME}”的主播</div>`;
+                return;
+            }
+
+            const targetItem = rankList[targetIndex];
+            const realTargetName = targetItem.rank_info.element_info.nick_name;
+            const targetRank = targetItem.rank_info.rank;
+            const targetScore = Number(targetItem.rank_info.score || 0);
+
+            document.getElementById("dash-name").innerText = realTargetName;
+            document.getElementById("dash-rank").innerText = `第 ${targetRank} 名`;
+            document.getElementById("dash-score").innerText = formatScore(targetScore);
+
+            const deltaEl = document.getElementById("dash-delta");
+            if (previousScores.has(realTargetName)) {
+                const delta = targetScore - previousScores.get(realTargetName);
+                if (delta > 0) {
+                    deltaEl.className = "dash-delta delta-up";
+                    deltaEl.innerText = `涨幅 +${formatScore(delta)} (较上次)`;
+                } else if (delta < 0) {
+                    deltaEl.className = "dash-delta delta-down";
+                    deltaEl.innerText = `跌幅 -${formatScore(Math.abs(delta))} (较上次)`;
+                } else {
+                    deltaEl.className = "dash-delta delta-zero";
+                    deltaEl.innerText = "涨幅 +0.00 (无变化)";
+                }
+            } else {
+                deltaEl.className = "dash-delta delta-zero";
+                deltaEl.innerText = "涨幅 首次载入";
+            }
+
+            const prevItem = rankList[targetIndex - 1];
+            const nextItem = rankList[targetIndex + 1];
+
+            const prevDeltaEl = document.getElementById("prev-delta");
+            if (prevItem) {
+                const prevName = prevItem.rank_info.element_info.nick_name;
+                const prevScore = Number(prevItem.rank_info.score || 0);
+                const prevRank = prevItem.rank_info.rank;
+
+                document.getElementById("prev-label").innerText = `距上一名 (第${prevRank}名)`;
+                document.getElementById("prev-val").innerText = `-${formatScore(prevScore - targetScore)}`;
+
+                const prevInfo = getDeltaInfo(prevName, prevScore);
+                prevDeltaEl.innerText = prevInfo.text;
+                prevDeltaEl.className = `delta-sub ${prevInfo.class}`;
+            } else {
+                document.getElementById("prev-label").innerText = "距上一名";
+                document.getElementById("prev-val").innerText = "已经是第一名";
+                prevDeltaEl.innerText = "对方涨幅: --";
+                prevDeltaEl.className = "delta-sub delta-zero";
+            }
+
+            const nextDeltaEl = document.getElementById("next-delta");
+            if (nextItem) {
+                const nextName = nextItem.rank_info.element_info.nick_name;
+                const nextScore = Number(nextItem.rank_info.score || 0);
+                const nextRank = nextItem.rank_info.rank;
+
+                document.getElementById("next-label").innerText = `领先下一名 (第${nextRank}名)`;
+                document.getElementById("next-val").innerText = `+${formatScore(targetScore - nextScore)}`;
+
+                const nextInfo = getDeltaInfo(nextName, nextScore);
+                nextDeltaEl.innerText = nextInfo.text;
+                nextDeltaEl.className = `delta-sub ${nextInfo.class}`;
+            } else {
+                document.getElementById("next-label").innerText = "领先下一名";
+                document.getElementById("next-val").innerText = "已在榜底";
+                nextDeltaEl.innerText = "对方涨幅: --";
+                nextDeltaEl.className = "delta-sub delta-zero";
+            }
+
+            rankList.forEach(item => {
+                const name = item.rank_info?.element_info?.nick_name;
+                const score = Number(item.rank_info?.score || 0);
+                if (name) previousScores.set(name, score);
+            });
+
+            const range = 5;
+            const startIndex = Math.max(0, targetIndex - range);
+            const endIndex = Math.min(rankList.length - 1, targetIndex + range);
+            const displayList = rankList.slice(startIndex, endIndex + 1);
+
+            displayList.forEach(item => {
+                const rank = item.rank_info.rank;
+                const name = item.rank_info.element_info.nick_name;
+                const score = Number(item.rank_info.score || 0);
+                const isTarget = (
